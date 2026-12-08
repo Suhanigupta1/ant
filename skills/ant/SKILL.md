@@ -425,9 +425,11 @@ err := db.Tx(ctx, func(tx *AppDB) error {
   at startup, or a session, runs in the transaction when given
   `ctx := ant.InTx(ctx, tx)`: its writes, and its `SaveChanges` and `Tx` as a
   savepoint. Once the transaction ends, a kept bound `ctx` runs nothing.
-- It commits on `nil` and rolls back on an error or panic. A `Tx` inside a `Tx` is a
-  savepoint. `SaveChanges` inside one uses a savepoint, and a rollback undoes the
-  tracker's view of the save too: it forgets what the transaction began tracking,
+- It commits on `nil` and rolls back on an error or panic. It returns the callback
+  error unchanged when rollback succeeds and joins both errors when rollback fails.
+  A `Tx` inside a `Tx` is a savepoint. `SaveChanges` inside one uses a savepoint,
+  and a rollback undoes the tracker's view of the save too: it forgets what the
+  transaction began tracking,
   and an entity loaded before it keeps its changes, pending. Load inside the
   transaction what it changes.
 - Options go after the function: `ant.Isolation(sql.LevelSerializable)`,
