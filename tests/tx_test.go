@@ -49,8 +49,23 @@ func TestTxRollsBack(t *testing.T) {
 
 			return boom
 		})
-		require.ErrorIs(t, err, boom)
+		require.True(t, err == boom, "got %T: %v", err, err)
 		require.Zero(t, countRows(t, target.DB, "users"))
+	})
+}
+
+func TestTxNestedReturnsCallbackError(t *testing.T) {
+	testdb.ForEach(t, func(t *testing.T, target testdb.Target) {
+		app := openApp(t, target)
+		ctx := t.Context()
+		boom := errors.New("boom")
+		err := app.Tx(ctx, func(tx *AppDB) error {
+			err := tx.Tx(ctx, func(*AppDB) error { return boom })
+			require.True(t, err == boom, "got %T: %v", err, err)
+
+			return nil
+		})
+		require.NoError(t, err)
 	})
 }
 
