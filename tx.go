@@ -636,10 +636,19 @@ func (s *state) savepoint(ctx context.Context, body func() error) error {
 	}
 
 	if err := body(); err != nil {
-		return errors.Join(err, s.rollbackSavepoint(ctx, sp))
+		return withRollbackError(err, s.rollbackSavepoint(ctx, sp))
 	}
 
 	return s.releaseSavepoint(ctx, sp)
+}
+
+// withRollbackError preserves the original error when rollback succeeds.
+func withRollbackError(err, rollbackErr error) error {
+	if rollbackErr == nil {
+		return err
+	}
+
+	return errors.Join(err, rollbackErr)
 }
 
 // savepointState is a savepoint ant opened in a transaction: by a nested Tx or
@@ -846,10 +855,12 @@ func Attempts(n int) TxOption { return func(o *txOptions) { o.attempts = max(n, 
 
 // Tx runs f in a transaction, passing a context of the same type bound to it.
 // The transaction commits if f returns nil, and rolls back if it returns an
-// error or panics. Inside a transaction, Tx uses a savepoint instead, so only
-// the inner part rolls back. There ReadOnly holds until the savepoint ends, and
-// returns ErrUnsupported on a database that cannot change it once a
-// transaction has begun; Isolation returns ErrNestedIsolation.
+// error or panics. If rollback succeeds, Tx returns the callback error itself.
+// If rollback fails, Tx joins the two errors. Inside a transaction, Tx uses a
+// savepoint instead, so only the inner part rolls back. There ReadOnly holds
+// until the savepoint ends and returns ErrUnsupported on a database that
+// cannot change it once a transaction has begun. Isolation returns
+// ErrNestedIsolation.
 //
 // The context shares this one's tracker. A rollback, or a panic, forgets every
 // entity the transaction began tracking, by a load, an Add, or a relation, so
@@ -952,7 +963,7 @@ func runTx[DB any](ctx context.Context, s *state, o txOptions, f func(tx *DB) er
 	if err := f(db); err != nil {
 		t.abort(ctx)
 
-		return errors.Join(err, t.rollback())
+		return withRollbackError(err, t.rollback())
 	}
 
 	if t.lost != nil {
